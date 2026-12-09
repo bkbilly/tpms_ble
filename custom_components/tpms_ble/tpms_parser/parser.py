@@ -52,6 +52,10 @@ class TPMSBluetoothDeviceData(BluetoothData):
         # Check Service Data for FOBO (Type E) variants
         # Must be checked before manufacturer_data guard because these variants have empty manufacturer_data
         for uuid, s_data in service_info.service_data.items():
+            if "00000126-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
+                self.set_device_manufacturer("Salutica FOBO TypeE")
+                self._process_tpms_e(address, local_name, s_data, temp_offset=40, battery_linear=True)
+                return
             if "0000012a-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
                 self.set_device_manufacturer("Salutica US FOBO TypeE")
                 self._process_tpms_e(address, local_name, s_data, temp_offset=40)
@@ -270,7 +274,14 @@ class TPMSBluetoothDeviceData(BluetoothData):
             battery_voltage,
         )
 
-    def _process_tpms_e(self, address: str, local_name: str, data: bytes, temp_offset: int = 50) -> None:
+    def _process_tpms_e(
+        self,
+        address: str,
+        local_name: str,
+        data: bytes,
+        temp_offset: int = 50,
+        battery_linear: bool = False,
+    ) -> None:
         """Parser for Salutica FOBO TPMS BLE sensors (Type E)."""
         _LOGGER.debug("Parsing TPMS TypeE (FOBO) data: %s", data.hex())
 
@@ -295,6 +306,10 @@ class TPMSBluetoothDeviceData(BluetoothData):
         if battery_code > 0:
             battery_mv = battery_code * 100
             battery_voltage = round(battery_mv / 1000.0, 2)
+            battery_pct = battery_percentage(battery_voltage)
+        elif battery_linear:
+            # FOBO Tyre Lite (0x0126): byte 0 encodes 2.0 V + (raw * 20 mV)
+            battery_voltage = round(2.0 + (pdata[0] & 0x7F) * 0.02, 2)
             battery_pct = battery_percentage(battery_voltage)
         else:
             # Fallback for iBeacon variants where battery is BCD in byte 0
