@@ -91,3 +91,9 @@ Product Links: [AliExpress, BLE TPMS AI-8000](https://www.aliexpress.com/item/10
 Product Link: [Amazon, WonVon 7" motorcycle CarPlay screen with TPMS](https://www.amazon.com/dp/B0GWPPHV5G)
 
 <img width="375" alt="typeh" src="https://github.com/user-attachments/assets/fd6ddbe3-6513-448e-a676-c2134c1f2dd8" />
+
+### Type P (AKTV8 PRESURETECH TPMS)
+
+Product Link: [Amazon, AKTV8 PressureTech Wireless Tire Pressure Monitoring System](https://www.amazon.com/dp/B0GVPVW8RL)
+
+<img width="375" alt="typep" src="https://m.media-amazon.com/images/W/BW_MEDIAX_AVIF_MEASUREMENT_1306696-T4/images/I/81Fp9l3IUBL._SL1500_.jpg" />
