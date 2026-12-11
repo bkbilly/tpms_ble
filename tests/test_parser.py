@@ -452,3 +452,92 @@ def test_stale_manufacturer_data_resolution() -> None:
     v3 = get_sensor_values(parser, info3)
     # Must pick the updated 0x2000 reading (0.0 bar), NOT the stale 0x2001 at the end!
     assert v3[TPMSSensor.PRESSURE] == 0.0
+
+
+def test_type_i_pressuretech_gen2() -> None:
+    """Type I (PressureTech Gen2): Company IDs 4246 (0x1096) and 4263 (0x10A7), 11-byte payload."""
+    parser = TPMSBluetoothDeviceData()
+
+    # 240 kPa (0x00F0 LE -> 2.4 bar), temp = 65 - 40 = 25 °C, battery = 92%
+    payload = bytes([0xF0, 0x00, 65, 92, 0, 0, 0, 1, 2, 3, 4])
+    info = BluetoothServiceInfo(
+        name="PressureTech_1234",
+        address="AA:BB:CC:DD:EE:09",
+        rssi=-60,
+        manufacturer_data={4246: payload},
+        service_data={},
+        service_uuids=["0000181a-0000-1000-8000-00805f9b34fb"],
+        source="local",
+    )
+    values = get_sensor_values(parser, info)
+    assert values[TPMSSensor.PRESSURE] == 2.4
+    assert values[TPMSSensor.TEMPERATURE] == 25
+    assert values[TPMSSensor.BATTERY] == 92
+
+    # Company ID 4263, negative temperature (35 - 40 = -5 °C), out-of-range battery (255 -> None)
+    parser_neg = TPMSBluetoothDeviceData()
+    payload_neg = bytes([0x2C, 0x01, 35, 255, 0, 0, 0, 1, 2, 3, 4])
+    info_neg = BluetoothServiceInfo(
+        name="PressureTech_5678",
+        address="AA:BB:CC:DD:EE:0A",
+        rssi=-60,
+        manufacturer_data={4263: payload_neg},
+        service_data={},
+        service_uuids=[],
+        source="local",
+    )
+    values_neg = get_sensor_values(parser_neg, info_neg)
+    assert values_neg[TPMSSensor.PRESSURE] == 3.0
+    assert values_neg[TPMSSensor.TEMPERATURE] == -5
+    assert TPMSSensor.BATTERY not in values_neg
+
+    # 13-byte payload with 2-byte company ID prefix
+    payload_13 = bytes([0x96, 0x10]) + payload
+    info_13 = BluetoothServiceInfo(
+        name="PressureTech_1234",
+        address="AA:BB:CC:DD:EE:09",
+        rssi=-60,
+        manufacturer_data={4246: payload_13},
+        service_data={},
+        service_uuids=[],
+        source="local",
+    )
+    values_13 = get_sensor_values(parser, info_13)
+    assert values_13[TPMSSensor.PRESSURE] == 2.4
+    assert values_13[TPMSSensor.TEMPERATURE] == 25
+    assert values_13[TPMSSensor.BATTERY] == 92
+
+
+def test_type_a_pressuretech_gen1_generic() -> None:
+    """Gen1 PressureTech / TPMSII without company ID 256, matched by service UUID."""
+    payload = b"\x00" * 6 + struct.pack("=iib?", 230000, 2450, 85, False)
+
+    # Matched by Gen1 service UUID (e.g. 0xABB0) even without company ID 256
+    parser_uuid = TPMSBluetoothDeviceData()
+    info_uuid = BluetoothServiceInfo(
+        name="",
+        address="81:EA:AA:23:00:02",
+        rssi=-60,
+        manufacturer_data={0x1234: payload},
+        service_data={},
+        service_uuids=["0000abb0-0000-1000-8000-00805f9b34fb"],
+        source="local",
+    )
+    values_uuid = get_sensor_values(parser_uuid, info_uuid)
+    assert values_uuid[TPMSSensor.PRESSURE] == 2.3
+    assert values_uuid[TPMSSensor.TEMPERATURE] == 24.5
+    assert values_uuid[TPMSSensor.BATTERY] == 85
+
+    # Unrelated device with "TPMS" in local_name and non-256 company ID must NOT match
+    parser_other = TPMSBluetoothDeviceData()
+    info_other = BluetoothServiceInfo(
+        name="TPMS_OTHER",
+        address="AA:BB:CC:DD:EE:FF",
+        rssi=-60,
+        manufacturer_data={0x1234: payload},
+        service_data={},
+        service_uuids=[],
+        source="local",
+    )
+    values_other = get_sensor_values(parser_other, info_other)
+    assert TPMSSensor.PRESSURE not in values_other

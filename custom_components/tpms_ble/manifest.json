@@ -15,6 +15,12 @@
       "manufacturer_id": 295
     },
     {
+      "manufacturer_id": 4246
+    },
+    {
+      "manufacturer_id": 4263
+    },
+    {
       "service_data_uuid": "00000126-0000-1000-8000-00805f9b34fb"
     },
     {
@@ -34,6 +40,27 @@
     },
     {
       "local_name": "AI-*"
+    },
+    {
+      "service_uuid": "0000abb0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "0000aab0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "0000adb0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "0000dfb0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "0000acb0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "0000aeb0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "0000fa00-0000-1000-8000-00805f9b34fb"
     }
   ],
   "codeowners": ["@bkbilly"],

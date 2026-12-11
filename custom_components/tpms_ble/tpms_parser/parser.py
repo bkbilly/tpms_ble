@@ -12,6 +12,11 @@ from sensor_state_data.enum import StrEnum
 
 _LOGGER = logging.getLogger(__name__)
 
+TYPE_A_SERVICE_UUIDS = {
+    f"0000{short}-0000-1000-8000-00805f9b34fb"
+    for short in ("abb0", "aab0", "adb0", "dfb0", "acb0", "aeb0", "fa00")
+}
+
 
 class TPMSSensor(StrEnum):
 
@@ -53,7 +58,7 @@ class TPMSBluetoothDeviceData(BluetoothData):
         # Must be checked before manufacturer_data guard because these variants have empty manufacturer_data
         for uuid, s_data in service_info.service_data.items():
             if "00000126-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
-                self.set_device_manufacturer("Salutica FOBO TypeE")
+                self.set_device_manufacturer("Salutica FOBO Lite TypeE")
                 self._process_tpms_e(address, local_name, s_data, temp_offset=40, battery_linear=True)
                 return
             if "0000012a-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
@@ -61,7 +66,7 @@ class TPMSBluetoothDeviceData(BluetoothData):
                 self._process_tpms_e(address, local_name, s_data, temp_offset=40)
                 return
             if "0000ee00-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
-                self.set_device_manufacturer("Salutica FOBO TypeE")
+                self.set_device_manufacturer("Salutica FOBO EE00 TypeE")
                 payload = s_data[6:10] if len(s_data) >= 10 else s_data
                 self._process_tpms_e(address, local_name, payload, temp_offset=50)
                 return
@@ -109,6 +114,16 @@ class TPMSBluetoothDeviceData(BluetoothData):
             elif company_id == 295:
                 self.set_device_manufacturer("Salutica FOBO TypeE")
                 self._process_tpms_e(address, local_name, mfr_data)
+                break
+            elif company_id in (4246, 4263):
+                self.set_device_manufacturer("PressureTech TypeI")
+                self._process_tpms_i(address, local_name, mfr_data)
+                break
+            elif len(mfr_data) == 16 and any(
+                uuid.lower() in TYPE_A_SERVICE_UUIDS for uuid in service_info.service_uuids
+            ):
+                self.set_device_manufacturer("PressureTech TypeA")
+                self._process_tpms_a(address, local_name, mfr_data)
                 break
         else:
             _LOGGER.debug("Can't find the correct data type")
@@ -418,6 +433,35 @@ class TPMSBluetoothDeviceData(BluetoothData):
         battery_pct = battery_percentage(battery_voltage)
 
         self._update_sensors(address, pressure_bar, battery_pct, temperature_celcius, None, battery_voltage)
+
+    def _process_tpms_i(self, address: str, local_name: str, data: bytes) -> None:
+        """Parser for PressureTech Gen2 (AKTV8) sensors, Company ID 0x1096 / 0x10A7 (Type I).
+
+        11-byte payload (or 13 bytes if prefixed with 2-byte little-endian company id):
+            bytes 0-1: pressure in kPa (uint16 little-endian)
+            byte 2:    temperature in °C (uint8 - 40)
+            byte 3:    battery percentage (0-100)
+            bytes 4-6: accelerometer (accelA, accelB, accelC)
+            byte 7:    productId
+            byte 8:    firmwareVersion
+            byte 9:    configId
+            byte 10:   hallValue
+        """
+        _LOGGER.debug("Parsing TPMS TypeI (PressureTech) data: %s", data.hex())
+        if len(data) == 13:
+            payload = data[2:13]
+        elif len(data) == 11:
+            payload = data
+        else:
+            _LOGGER.error("Can't parse the data because the data length should be 11 or 13")
+            return
+
+        pressure_kpa = int.from_bytes(payload[0:2], "little")
+        pressure_bar = round(pressure_kpa / 100, 3)
+        temperature_celcius = payload[2] - 40
+        battery_pct = payload[3] if 0 <= payload[3] <= 100 else None
+
+        self._update_sensors(address, pressure_bar, battery_pct, temperature_celcius, None, None)
 
     def _current_manufacturer_data(self, service_info: BluetoothServiceInfo) -> tuple[int, bytes]:
         """Return (company id, data) of the advertisement just received.
