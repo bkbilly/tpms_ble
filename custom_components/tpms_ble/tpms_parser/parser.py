@@ -22,6 +22,22 @@ class TPMSSensor(StrEnum):
     SIGNAL_STRENGTH = "signal_strength"
     DATA_AGE = "data_age"
 
+class TPMSUnits(StrEnum):
+    # Percentage units
+    PERCENTAGE = "%"
+
+    # Temperature units
+    TEMP_CELSIUS = "°C"
+    TEMP_FAHRENHEIT = "°F"
+    TEMP_KELVIN = "K"
+
+    # Pressure units
+    PRESSURE_PA: str = "Pa"
+    PRESSURE_HPA: str = "hPa"
+    PRESSURE_BAR: str = "bar"
+    PRESSURE_MBAR: str = "mbar"
+    PRESSURE_INHG: str = "inHg"
+    PRESSURE_PSI: str = "psi"
 
 class TPMSBinarySensor(StrEnum):
     ALARM = "alarm"
@@ -102,7 +118,12 @@ class TPMSBluetoothDeviceData(BluetoothData):
                 self._process_tpms_e(address, local_name, mfr_data)
                 break
         else:
-            _LOGGER.debug("Can't find the correct data type")
+            """PRESURETECH IDENTIFIED BY MAC ADDRESS"""
+            if ("81:EA:AA:23" in address):
+                self.set_device_manufacturer("PressureTech")
+                self._process_tpms_p(address, local_name, mfr_data)
+            else:
+                _LOGGER.debug("Can't find the correct data type")
 
     def _process_tpms_a(self, address: str, local_name: str, data: bytes) -> None:
         """Parser for TPMS sensors."""
@@ -389,6 +410,52 @@ class TPMSBluetoothDeviceData(BluetoothData):
         battery_pct = battery_percentage(battery_voltage)
 
         self._update_sensors(address, pressure_bar, battery_pct, temperature_celcius, None, battery_voltage)
+        
+    def _process_tpms_p(self, address: str, local_name: str, data: bytes) -> None:
+        """Parser for PresureTech TPMS BLE sensors."""
+        data_hex = data.hex()
+        _LOGGER.debug("Parsing TPMS TypeP data: %s", data_hex)
+
+        msg_length = len(data)
+        if msg_length != 16:
+            _LOGGER.error("Can't parse the data because the data length should be 16")
+            return
+
+        temperature_celcius = int.from_bytes(data[10:12], byteorder='little', signed=True) / float(100) 
+        temperature_farenheit = temperature_celcius * 1.8 + 32
+
+        pressure_pascal = int.from_bytes(data[6:10], byteorder='little', signed=False)
+        pressure_psi = pressure_pascal * 0.000145038
+        pressure_bar = pressure_psi * 0.06894757
+
+        battery_pct =  int(data[14])
+
+        self._last_update_time = datetime.now(timezone.utc)
+        name = f"TPMS {short_address(address)}"
+        self.set_device_type(name)
+        self.set_device_name(name)
+        self.set_title(name)
+
+        self.update_sensor(
+            key=str(TPMSSensor.PRESSURE),
+            native_unit_of_measurement=TPMSUnits.PRESSURE_BAR,
+            native_value=pressure_bar,
+            name="Pressure",
+        )
+
+        self.update_sensor(
+            key=str(TPMSSensor.TEMPERATURE),
+            native_unit_of_measurement=TPMSUnits.TEMP_CELSIUS,
+            native_value=temperature_celcius,
+            name="Temperature",
+        )
+
+        self.update_sensor(
+            key=str(TPMSSensor.BATTERY),
+            native_unit_of_measurement=TPMSUnits.PERCENTAGE,
+            native_value=battery_pct,
+            name="Battery",
+        )
 
     def _current_manufacturer_data(self, service_info: BluetoothServiceInfo) -> tuple[int, bytes]:
         """Return (company id, data) of the advertisement just received.
