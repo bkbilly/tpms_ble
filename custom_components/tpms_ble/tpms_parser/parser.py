@@ -65,12 +65,21 @@ class TPMSBluetoothDeviceData(BluetoothData):
         local_name = service_info.name
         address = service_info.address
 
-        # Check Service Data for US FOBO (Type E) iBeacon variant
-        # Must be checked before manufacturer_data guard because this variant has empty manufacturer_data
+        # Check Service Data for FOBO (Type E) variants
+        # Must be checked before manufacturer_data guard because these variants have empty manufacturer_data
         for uuid, s_data in service_info.service_data.items():
+            if "00000126-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
+                self.set_device_manufacturer("Salutica FOBO TypeE")
+                self._process_tpms_e(address, local_name, s_data, temp_offset=40, battery_linear=True)
+                return
             if "0000012a-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
                 self.set_device_manufacturer("Salutica US FOBO TypeE")
                 self._process_tpms_e(address, local_name, s_data, temp_offset=40)
+                return
+            if "0000ee00-0000-1000-8000-00805f9b34fb" in uuid and len(s_data) >= 4:
+                self.set_device_manufacturer("Salutica FOBO TypeE")
+                payload = s_data[6:10] if len(s_data) >= 10 else s_data
+                self._process_tpms_e(address, local_name, payload, temp_offset=50)
                 return
 
         if len(manufacturer_data) == 0:
@@ -215,7 +224,16 @@ class TPMSBluetoothDeviceData(BluetoothData):
             temperature_celcius = raw_temp - 60
             battery_voltage = round((raw_volt / 100) + 1.0, 2)
             pressure_bar = max(0, round(raw_press_le / 1000, 2) - 1)
-        
+
+        elif frame_type == 0x0F:
+            if msg_length != 17:
+                    _LOGGER.error("Found %s bytes from sensor: %s", msg_length, address)
+                    return
+            (raw_temp, raw_volt, raw_press_le) = unpack("<hBH", data[2:7])
+            temperature_celcius = raw_temp / 10
+            battery_voltage = round((raw_volt / 100) + 1.0, 2)
+            pressure_bar = max(0, round(raw_press_le / 1000, 2) - 1)
+
         else:
             _LOGGER.info("Unknown Michelin frame type %s from sensor: %s", frame_type, address)
             return
@@ -277,7 +295,14 @@ class TPMSBluetoothDeviceData(BluetoothData):
             battery_voltage,
         )
 
-    def _process_tpms_e(self, address: str, local_name: str, data: bytes, temp_offset: int = 50) -> None:
+    def _process_tpms_e(
+        self,
+        address: str,
+        local_name: str,
+        data: bytes,
+        temp_offset: int = 50,
+        battery_linear: bool = False,
+    ) -> None:
         """Parser for Salutica FOBO TPMS BLE sensors (Type E)."""
         _LOGGER.debug("Parsing TPMS TypeE (FOBO) data: %s", data.hex())
 
@@ -302,6 +327,10 @@ class TPMSBluetoothDeviceData(BluetoothData):
         if battery_code > 0:
             battery_mv = battery_code * 100
             battery_voltage = round(battery_mv / 1000.0, 2)
+            battery_pct = battery_percentage(battery_voltage)
+        elif battery_linear:
+            # FOBO Tyre Lite (0x0126): byte 0 encodes 2.0 V + (raw * 20 mV)
+            battery_voltage = round(2.0 + (pdata[0] & 0x7F) * 0.02, 2)
             battery_pct = battery_percentage(battery_voltage)
         else:
             # Fallback for iBeacon variants where battery is BCD in byte 0

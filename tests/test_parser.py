@@ -198,6 +198,93 @@ def test_type_e_fobo_service_data() -> None:
     assert values[TPMSSensor.BATTERY] == battery_percentage(2.9)
 
 
+def test_type_e_fobo_service_data_ee00_real_captures() -> None:
+    """Type E (Salutica FOBO): 13-byte variant via service_data UUID 0xEE00.
+
+    Real captures from Issue #35 (Ford Focus):
+    - Sensor 1 (00:15:88:05:2E:3A):
+      service_data: 303030664756623f64f2307eb1
+      bytes 6-9: 62 3f 64 f2
+      temp: 0x3f (63) -> 63 - 50 = 13 °C
+      raw_val: 0x64f2 -> pressure 242 kPa = 2.42 bar, battery code 25 = 2.5 V
+    - Sensor 2 (00:15:88:05:2D:A3, flat tire):
+      service_data: 303030664756613c64a1307e76
+      bytes 6-9: 61 3c 64 a1
+      temp: 0x3c (60) -> 60 - 50 = 10 °C
+      raw_val: 0x64a1 -> pressure 161 kPa = 1.61 bar, battery code 25 = 2.5 V
+    """
+    parser = TPMSBluetoothDeviceData()
+
+    # Capture 1
+    info1 = BluetoothServiceInfo(
+        name="00:15:88:05:2E:3A",
+        address="00:15:88:05:2E:3A",
+        rssi=-84,
+        manufacturer_data={},
+        service_data={
+            "0000ee00-0000-1000-8000-00805f9b34fb": bytes.fromhex("303030664756623f64f2307eb1")
+        },
+        service_uuids=["0000ee00-0000-1000-8000-00805f9b34fb"],
+        source="local",
+    )
+    values1 = get_sensor_values(parser, info1)
+    assert values1[TPMSSensor.PRESSURE] == 2.42
+    assert values1[TPMSSensor.TEMPERATURE] == 13
+    assert values1[TPMSSensor.VOLTAGE] == 2.5
+    assert values1[TPMSSensor.BATTERY] == battery_percentage(2.5)
+
+    # Capture 2 (flat tire)
+    info2 = BluetoothServiceInfo(
+        name="00:15:88:05:2D:A3",
+        address="00:15:88:05:2D:A3",
+        rssi=-87,
+        manufacturer_data={},
+        service_data={
+            "0000ee00-0000-1000-8000-00805f9b34fb": bytes.fromhex("303030664756613c64a1307e76")
+        },
+        service_uuids=["0000ee00-0000-1000-8000-00805f9b34fb"],
+        source="local",
+    )
+    values2 = get_sensor_values(parser, info2)
+    assert values2[TPMSSensor.PRESSURE] == 1.61
+    assert values2[TPMSSensor.TEMPERATURE] == 10
+    assert values2[TPMSSensor.VOLTAGE] == 2.5
+    assert values2[TPMSSensor.BATTERY] == battery_percentage(2.5)
+
+
+def test_type_e_fobo_service_data_0126_real_captures() -> None:
+    """Type E (Salutica FOBO Tyre Lite): 10-byte variant via service_data UUID 0x0126.
+
+    Real captures and FOBO app logs from Issue #38:
+    - Sensor 00:15:88:0B:C5:E3: 29 3c 00 ef -> 239 kPa, 20 °C (60 - 40), 2.82 V (2820 mV)
+    - Sensor 00:15:88:0B:C5:E3 (flag bit set): 2b cc 00 f7 -> 247 kPa, 36 °C (76 - 40), 2.86 V
+    - Sensor 00:15:88:0B:BA:BA: 30 3d 00 eb -> 235 kPa, 21 °C (61 - 40), 2.96 V (2960 mV)
+    - Sensor 00:15:88:0B:C6:25: 32 3d 00 ed -> 237 kPa, 21 °C (61 - 40), 3.00 V (3000 mV)
+    """
+    cases = [
+        ("00:15:88:0B:C5:E3", "0015880bc5e3293c00ef", 2.39, 20, 2.82),
+        ("00:15:88:0B:C5:E3", "0015880bc5e32bcc00f7", 2.47, 36, 2.86),
+        ("00:15:88:0B:BA:BA", "0015880bbaba303d00eb", 2.35, 21, 2.96),
+        ("00:15:88:0B:C6:25", "0015880bc625323d00ed", 2.37, 21, 3.0),
+    ]
+    for address, hex_payload, exp_pressure, exp_temp, exp_voltage in cases:
+        parser = TPMSBluetoothDeviceData()
+        info = BluetoothServiceInfo(
+            name=address,
+            address=address,
+            rssi=-80,
+            manufacturer_data={76: bytes.fromhex("021542cc9a1325009bed5621" + hex_payload + "c2")},
+            service_data={"00000126-0000-1000-8000-00805f9b34fb": bytes.fromhex(hex_payload)},
+            service_uuids=["0000faf0-0000-1000-8000-00805f9b34fb"],
+            source="local",
+        )
+        values = get_sensor_values(parser, info)
+        assert values[TPMSSensor.PRESSURE] == exp_pressure
+        assert values[TPMSSensor.TEMPERATURE] == exp_temp
+        assert values[TPMSSensor.VOLTAGE] == exp_voltage
+        assert values[TPMSSensor.BATTERY] == battery_percentage(exp_voltage)
+
+
 def test_type_f_hrtpms_real_captures() -> None:
     """Type F (Bekubee HRTPMS): Service UUID 0xA827.
 
