@@ -1,0 +1,22 @@
+{
+    "config": {
+        "abort": {
+            "already_configured": "Das Gerät ist bereits eingerichtet",
+            "already_in_progress": "Die Einrichtung läuft bereits",
+            "no_devices_found": "Keine Geräte im Netzwerk gefunden",
+            "not_supported": "Gerät wird nicht unterstützt"
+        },
+        "flow_title": "{name}",
+        "step": {
+            "bluetooth_confirm": {
+                "description": "Möchtest du {name} einrichten?"
+            },
+            "user": {
+                "data": {
+                    "address": "Gerät"
+                },
+                "description": "Wähle ein Gerät für die Einrichtung aus"
+            }
+        }
+    }
+}
